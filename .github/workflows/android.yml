@@ -4,33 +4,75 @@ name: CI
 
 # Controls when the workflow will run
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+  # Triggers the workflow on push or pull request events but only fo
+name: Build EUDIFON 2 Android APK
 
-  # Allows you to run this workflow manually from the Actions tab
+on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "*.zip"
+      - ".github/workflows/android.yml"
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
 jobs:
-  # This workflow contains a single job called "build"
   build:
-    # The type of runner that the job will run on
     runs-on: ubuntu-latest
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      # Runs a single command using the runners shell
-      - name: Run a one-line script
-        run: echo Hello, world!
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Extract project ZIP
+        shell: bash
         run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+          mkdir extracted
+          ZIP=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "Δεν βρέθηκε ZIP στο repository."
+            exit 1
+          fi
+          unzip -q "$ZIP" -d extracted
+          PACKAGE_JSON=$(find extracted -name package.json -print -quit)
+          if [ -z "$PACKAGE_JSON" ]; then
+            echo "Δεν βρέθηκε package.json."
+            exit 1
+          fi
+          PROJECT=$(dirname "$PACKAGE_JSON")
+          cp -a "$PROJECT"/. .
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Create Android project
+        run: npx cap add android
+
+      - name: Sync Android
+        run: npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload EUDIFON 2 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: EUDIFON-2-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          
